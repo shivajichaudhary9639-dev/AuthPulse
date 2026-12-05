@@ -5,3 +5,5 @@ torchvision
 opencv-python-headless>=4.8
 numpy
 Pillow
+gunicorn
+whitenoise
