@@ -1,0 +1,7 @@
+Django>=5.2
+djangorestframework>=3.15
+torch
+torchvision
+opencv-python-headless>=4.8
+numpy
+Pillow

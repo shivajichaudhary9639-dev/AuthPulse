@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AuthPulse AI</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:system-ui,Arial,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:20px}
+  h1{text-align:center;margin:0} h3{margin:0 0 10px}
+  .sub{text-align:center;color:#94a3b8;margin:4px 0 20px}
+  .wrap{display:flex;gap:20px;flex-wrap:wrap;max-width:1100px;margin:auto}
+  .col{flex:1;min-width:330px;display:flex;flex-direction:column;gap:20px}
+  .card{background:#1e293b;padding:20px;border-radius:12px}
+  input,select{width:100%;padding:10px;margin:4px 0 10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0}
+  button{background:#3b82f6;color:#fff;border:0;padding:10px 16px;border-radius:8px;cursor:pointer;margin:4px 4px 4px 0}
+  button.gray{background:#475569} button:disabled{opacity:.5;cursor:not-allowed}
+  .tabs button{background:#334155} .tabs button.on{background:#3b82f6}
+  .cambox{position:relative;width:100%;max-width:360px;aspect-ratio:4/3;background:#000;border-radius:10px;overflow:hidden;margin:6px 0}
+  .cambox video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}   /* sirf preview mirror, bheji gayi image nahi */
+  .oval{position:absolute;inset:8% 25%;border:3px dashed #64748b;border-radius:50%;pointer-events:none;transition:border-color .2s}
+  .oval.go{border-color:#22c55e}
+  .instr{position:absolute;left:0;right:0;bottom:0;padding:8px;text-align:center;font-weight:700;background:rgba(15,23,42,.8)}
+  .bar{height:4px;background:#22c55e;width:0;transition:width .25s}
+  .res{margin-top:12px;padding:12px;border-radius:8px;background:#0f172a;line-height:1.6;min-height:48px}
+  .ALLOW,.REAL,.OTP_OK{color:#22c55e} .OTP,.SUSPECT,.UNSURE{color:#f59e0b}
+  .BLOCK,.FAKE,.SPOOF,.MISMATCH,.NOFACE,.ERROR{color:#ef4444}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:5px;border-bottom:1px solid #334155;text-align:left}
+  .small{color:#94a3b8;font-size:12px}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<h1>AuthPulse AI</h1>
+<div class="sub">Identity Threat Detection &amp; Response: Face Match + Liveness + Deepfake + Session Risk</div>
+
+<div class="wrap">
+  <div class="col">
+    <div class="card">
+      <div class="tabs"><button id="tabLogin" class="on" onclick="setMode('login')">Login</button><button id="tabReg" onclick="setMode('register')">Register (chehra enroll)</button></div>
+      <input id="user" placeholder="Username" autocomplete="username">
+      <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+      <div id="ctx">
+        <label class="small">Location (demo me dropdown se simulate)</label>
+        <select id="city"></select>
+        <label class="small">Device</label>
+        <select id="dev"><option value="mine">Ye mera usual device</option><option value="new">Naya unknown device</option></select>
+      </div>
+
+      <div class="cambox"><video id="cam" autoplay playsinline muted></video><div class="oval" id="oval"></div><div class="instr" id="instr">Camera band hai</div></div>
+      <div class="bar" id="bar"></div>
+      <div class="small" id="camNote"></div>
+      <button class="gray" id="camBtn" onclick="startCam()">Camera on karo</button>
+      <button id="go" onclick="submit()">Login</button>
+      <div class="small">Login ke time screen par aane wale arrows ke hisaab se sir ghumana hoga (liveness check). Photo / AI image upload se login nahi hota.</div>
+      <div class="res" id="res">Result yahan aayega</div>
+
+      <div id="otpBox" class="hide" style="margin-top:10px">
+        <div class="small">OTP Django terminal me print hua hai (demo).</div>
+        <input id="otp" placeholder="6 digit OTP" inputmode="numeric">
+        <button onclick="verifyOtp()">Verify OTP</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card">
+      <h3>Security Log</h3>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Time</th><th>User</th><th>City</th><th>Risk</th><th>Match</th><th>Fake</th><th>Face</th><th>Action</th></tr></thead>
+        <tbody id="log"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <h3>Deepfake Scanner (demo)</h3>
+      <div class="small">Koi bhi image daalo: pehle chehra dhundha jaata hai, phir CNN real/AI score deta hai. Ye sirf indicator hai, login ka faisla nahi.</div>
+      <input id="scanFile" type="file" accept="image/*">
+      <button class="gray" onclick="scan()">Scan karo</button>
+      <img id="scanPrev" class="hide" style="max-width:200px;border-radius:8px;display:block;margin-top:6px" alt="">
+      <div class="res" id="scanRes">-</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const INDIA = ["Mathura","Delhi","Agra","Noida","Gurugram","Jaipur","Lucknow","Kanpur","Mumbai","Pune","Bengaluru","Hyderabad","Chennai","Kolkata"];
+const ABROAD = ["Moscow","London","New York","Singapore","Lagos","Beijing","Dubai","Sydney","Frankfurt","Sao Paulo","Toronto","Tokyo"];
+$('city').innerHTML = [...INDIA, ...ABROAD].map(c => `<option>${c}</option>`).join('');
+
+let myDev;
+try { myDev = localStorage.getItem('dev'); } catch (e) {}
+if (!myDev) { myDev = String(Math.floor(Math.random() * 50)); try { localStorage.setItem('dev', myDev); } catch (e) {} }
+
+let mode = 'login', stream = null, busy = false;
+
+function setMode(m) {
+  mode = m;
+  $('tabLogin').classList.toggle('on', m === 'login');
+  $('tabReg').classList.toggle('on', m === 'register');
+  $('ctx').classList.toggle('hide', m === 'register');
+  $('go').textContent = m === 'login' ? 'Login' : 'Register + chehra enroll';
+  $('pass').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+}
+
+// ------------------------------------------------------------ camera
+async function startCam() {
+  if (stream) return true;
+  if (!window.isSecureContext) {
+    $('camNote').textContent = 'Camera sirf https ya http://localhost par chalta hai. LAN IP se mat kholo; localhost:8000 use karo.';
+    return false;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('camNote').textContent = 'Ye browser camera support nahi karta.';
+    return false;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: 'user', width: {ideal: 640}, height: {ideal: 480}}, audio: false
+    });
+    $('cam').srcObject = stream;
+    await $('cam').play().catch(() => {});
+    $('camNote').textContent = '';
+    $('camBtn').textContent = 'Camera on hai';
+    $('camBtn').disabled = true;
+    $('instr').textContent = 'Camera ready';
+    return true;
+  } catch (e) {
+    const m = {NotAllowedError: 'Camera permission block hai. Address bar me camera allow karo.',
+               NotFoundError: 'Koi camera nahi mila.',
+               NotReadableError: 'Camera kisi aur app me use ho raha hai. Usse band karo.'};
+    $('camNote').textContent = m[e.name] || ('Camera error: ' + e.name);
+    return false;
+  }
+}
+function stopCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $('cam').srcObject = null;
+  $('camBtn').textContent = 'Camera on karo'; $('camBtn').disabled = false;
+  $('instr').textContent = 'Camera band hai';
+}
+function grab() {
+  const v = $('cam');
+  if (!v.videoWidth) return Promise.resolve(null);
+  const w = 480, h = Math.round(v.videoHeight * w / v.videoWidth);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').drawImage(v, 0, 0, w, h);       // raw (unmirrored) frame
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+
+const TEXT = {center: '⬤ Seedha camera dekho', left: '⬅ Apne LEFT ghumo', right: 'Apne RIGHT ghumo ➡'};
+
+async function captureChallenge() {
+  const ch = await (await fetch('/api/challenge/')).json();
+  const fd = new FormData();
+  fd.append('nonce', ch.nonce);
+  for (let i = 0; i < ch.steps.length; i++) {
+    $('instr').textContent = `${i + 1}/${ch.steps.length}  ${TEXT[ch.steps[i]]}`;
+    $('oval').classList.remove('go');
+    $('bar').style.width = (i / ch.steps.length * 100) + '%';
+    await sleep(ch.settle_ms);
+    $('oval').classList.add('go');
+    for (let k = 0; k < ch.frames_per_step; k++) {
+      const b = await grab();
+      if (!b) throw new Error('Camera frame nahi mila');
+      fd.append('frames', b, `f${i}_${k}.jpg`);
+      fd.append('step_idx', i);
+      await sleep(ch.frame_gap_ms);
+    }
+  }
+  $('bar').style.width = '100%'; $('oval').classList.remove('go');
+  $('instr').textContent = 'Check ho raha hai...';
+  return fd;
+}
+
+// ------------------------------------------------------------ login / register
+async function submit() {
+  if (busy) return;
+  if (!$('user').value.trim() || !$('pass').value) { alert('Username aur password daalo'); return; }
+  busy = true; $('go').disabled = true;
+  try {
+    if (!(await startCam())) return;
+    await sleep(600);
+    $('res').textContent = 'Camera dekho aur instructions follow karo...';
+    const fd = await captureChallenge();
+    fd.append('username', $('user').value.trim());
+    fd.append('password', $('pass').value);
+    if (mode === 'login') {
+      fd.append('city', $('city').value);
+      fd.append('device', $('dev').value === 'new' ? 100 + Math.floor(Math.random() * 50) : myDev);
+      const r = await fetch('/api/login/', {method: 'POST', body: fd});
+      showResult(await r.json());
+    } else {
+      const r = await fetch('/api/register/', {method: 'POST', body: fd});
+      const d = await r.json();
+      $('res').innerHTML = `<b class="${d.ok ? 'ALLOW' : 'BLOCK'}">${d.ok ? 'OK' : 'FAIL'}</b> - ${esc(d.msg)}`;
+      if (d.ok) setMode('login');
+    }
+  } catch (e) {
+    $('res').textContent = 'Error: ' + e.message;
+  } finally {
+    $('instr').textContent = stream ? 'Camera ready' : 'Camera band hai';
+    $('bar').style.width = '0';
+    busy = false; $('go').disabled = false;
+    loadEvents();
+  }
+}
+
+function showResult(d) {
+  $('otpBox').classList.toggle('hide', d.action !== 'OTP');
+  let h = `<b class="${esc(d.action)}">${esc(d.action)}</b> - ${esc(d.msg || '')}`;
+  if (d.risk !== undefined) {
+    h += `<br>Session risk (LSTM): <b>${d.risk}</b> | Face match: <b>${Math.round(d.match * 100)}%</b>` +
+         ` | Deepfake score: <b>${Math.round(d.fake * 100)}%</b> | Liveness: <b class="${d.live ? 'ALLOW' : 'BLOCK'}">${d.live ? 'pass' : 'fail'}</b>`;
+  }
+  if (d.action === 'ALLOW') {
+    stopCam();
+    h += `<br>Welcome, ${esc(d.user)}! <button class="gray" onclick="logout()">Logout</button>`;
+  }
+  $('res').innerHTML = h;
+}
+
+async function verifyOtp() {
+  const r = await fetch('/api/verify-otp/', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                              body: JSON.stringify({otp: $('otp').value})});
+  const d = await r.json();
+  if (d.ok) {
+    stopCam();
+    $('otpBox').classList.add('hide');
+    $('res').innerHTML = `<b class="ALLOW">ALLOW</b> - OTP sahi hai. Welcome, ${esc(d.user)}! <button class="gray" onclick="logout()">Logout</button>`;
+    loadEvents();
+  } else alert(d.msg);
+}
+
+async function logout() { await fetch('/api/logout/', {method: 'POST'}); $('res').textContent = 'Logged out'; loadEvents(); }
+
+async function loadEvents() {
+  try {
+    const rows = await (await fetch('/api/events/')).json();
+    $('log').innerHTML = (Array.isArray(rows) ? rows : []).map(e =>
+      `<tr title="${esc(e.reason)}"><td>${esc(e.time)}</td><td>${esc(e.user)}</td><td>${esc(e.city)}</td><td>${esc(e.risk)}</td>` +
+      `<td>${Math.round(e.match * 100)}%</td><td>${Math.round(e.fake * 100)}%</td>` +
+      `<td class="${esc(e.face)}">${esc(e.face)}</td><td class="${esc(e.action)}">${e.action === 'OTP_OK' ? 'OTP ✓' : esc(e.action)}</td></tr>`).join('');
+  } catch (e) {}
+}
+
+// ------------------------------------------------------------ deepfake scanner
+$('scanFile').onchange = e => {
+  const f = e.target.files[0];
+  if (f) { $('scanPrev').src = URL.createObjectURL(f); $('scanPrev').classList.remove('hide'); }
+};
+async function scan() {
+  const f = $('scanFile').files[0];
+  if (!f) { alert('Pehle image chuno'); return; }
+  const fd = new FormData(); fd.append('image', f);
+  $('scanRes').textContent = 'Scan ho raha hai...';
+  try {
+    const d = await (await fetch('/api/scan-image/', {method: 'POST', body: fd})).json();
+    if (d.fake_prob === undefined) { $('scanRes').innerHTML = `<b class="${esc(d.label || 'ERROR')}">${esc(d.label || 'ERROR')}</b> - ${esc(d.msg)}`; return; }
+    $('scanRes').innerHTML = `<b class="${esc(d.label)}">${esc(d.label === 'UNSURE' ? 'UNSURE (pakka nahi keh sakte)' : d.label)}</b> (AI-score ${Math.round(d.fake_prob * 100)}%` +
+      (d.range ? `, views me ${Math.round(d.range[0] * 100)}-${Math.round(d.range[1] * 100)}%` : '') + ')' +
+      (d.multiple_faces ? '<br>Ek se zyada chehre mile' : '') + (d.quality && !d.quality.ok ? `<br>Quality: ${esc(d.quality.why)}` : '') +
+      `<br><span class="small">${esc(d.msg)}</span>`;
+  } catch (e) { $('scanRes').textContent = 'Error'; }
+}
+
+setMode('login');
+loadEvents();
+</script>
+</body>
+</html>
